@@ -155,6 +155,27 @@ export default function SimulationDemo() {
     return (
         <section className="mt-10">
             <h2 className="mb-3 text-2x1 font-semibold">Encounter simulation</h2>
+            <details className="mb-4 rounded border p-3">
+                <summary className="cursor-pointer font-semibold">
+                    How to Use Encounter Lab
+                </summary>
+                <ol className="mt-2 list-decimal space-y-1 pl-5">
+                    <li>Configure both sides using presets or custom combatants.</li>
+                    <li>Run a simulation to save the setup and its results.</li>
+                    <li>Choose a baseline and comparison run to inspect changes.</li>
+                    <li>Use Load Saved Run to restore a setup for further editing.</li>
+                </ol>
+                <p className="mt-2">
+                    Each run uses 100 trials with a 20-round cap.
+                    A trial is unresolved if both sides still have a combatant when the cap is reached.
+                    At 0 HP, a combatant is knocked out for the rest of the trial.
+                </p>
+                <p className="mt-2">
+                    Each new simulation uses new random rolls, so results can differ even when the inputs are unchanged. 
+                    Editing and rerunning creates a new saved run.
+                    Earlier saved runs remain unchanged.
+                </p>
+            </details>
             <p className="mb-3">
                 {combatants.length} of {MAX_COMBATANTS} combatants. At least one per side.
             </p>
@@ -240,7 +261,8 @@ export default function SimulationDemo() {
             </div>
 
             <div className="mt-3" aria-live="polite">
-                {error && <p>{error}</p>}
+                {running && <p role="status">Loading or saving a run...</p>}
+                {error && <p role="alert">{error}</p>}
                 {result && (
                     <ul>
                         <li>Saved run ID: {result.runId}</li>
