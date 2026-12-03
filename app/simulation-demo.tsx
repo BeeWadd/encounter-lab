@@ -1,12 +1,15 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { simulateBatch } from "@/lib/combat/batch";
 import CombatantEditor, {
     type CombatantDraft, 
     type EditableCombatantField,
 } from "./combatant-editor";
 import type { CombatantInput, EncounterInput, Side } from "@/lib/combat/types";
+import EncounterInputComparison from "./encounter-input-comparison";
+import type { CombatantPreset } from "@/lib/combat/presets";
+
 
 type BatchSummary = ReturnType<typeof simulateBatch>;
 
@@ -19,6 +22,12 @@ type DemoRun = Omit<BatchSummary, "metricScope" | "knockoutPercent" | "averageRe
     roundLimit: number;
     runId: string;
     inputSnapshot?: EncounterInput;
+};
+
+type SavedRunOption = {
+    id: string;
+    createdAt: string;
+    trialCount: number;
 };
 
 const MAX_COMBATANTS = 12;
@@ -55,7 +64,50 @@ function toCombatantDraft(combatant: CombatantInput): CombatantDraft {
     };
 }
 
-export default function SimulationDemo() {
+type ComparisonMetric = {
+    label: string;
+    value: (run: DemoRun) => number | null | undefined;
+    unit: "%" | " rounds" | " HP";
+};
+
+const COMPARISON_METRICS: ComparisonMetric[] = [
+    { label: "Side A win chance", value: (run) => run.winPercent.a, unit: "%" },
+    { label: "Side B win chance", value: (run) => run.winPercent.b, unit: "%" },
+    { label: "Average completed rounds", value: (run) => run.averageCompletedRounds, unit: " rounds" },
+    { label: "Side A suffers at least one knockout", value: (run) => run.knockoutPercent?.a, unit: "%" },
+    { label: "Side B suffers at least one knockout", value: (run) => run.knockoutPercent?.b, unit: "%" },
+    { label: "Side A average remaining total HP", value: (run) => run.averageRemainingHP?.a, unit: " HP" },
+    { label: "Side B average remaining total HP", value: (run) => run.averageRemainingHP?.b, unit: " HP" },
+];
+
+function formatMetric(
+    value: number | null | undefined,
+    unit: ComparisonMetric["unit"],
+): string {
+    return value == null ? "Unavailable" : value.toFixed(1) + unit;
+}
+
+function formatDifference(
+    baseline: number | null | undefined,
+    comparison: number | null | undefined,
+    unit: ComparisonMetric["unit"],
+): string {
+    // Missing values must not be treated as zero
+    if (baseline == null || comparison == null) return "Unavailable";
+
+    // Round before choosing the sign to avoid displaying negative zero.
+    const difference = Number((comparison - baseline).toFixed(1));
+    const sign = difference > 0 ? "+" : "";
+    const differenceUnit = unit === "%" ? " pp" : unit;
+
+    return sign + difference.toFixed(1) + differenceUnit;
+}
+
+export default function SimulationDemo({
+    presets,
+}: {
+    presets: CombatantPreset[];
+}) {
     const [result, setResult] = useState<DemoRun | null>(null);
     const [running, setRunning] = useState(false);
     const [error, setError] = useState("");
@@ -66,6 +118,58 @@ export default function SimulationDemo() {
     ]);
     const [sideATargeting, setSideATargeting] = useState("random");
     const [sideBTargeting, setSideBTargeting] = useState("random");
+    const [savedRuns, setSavedRuns] = useState<SavedRunOption[]>([]);
+    const [historyLoading, setHistoryLoading] = useState(true);
+    const [historyError, setHistoryError] = useState("");
+    const [historyVersion, setHistoryVersion] = useState(0);
+    const [baselineRun, setBaselineRun] = useState<DemoRun | null>(null);
+    const [comparisonRun, setComparisonRun] = useState<DemoRun | null>(null);
+    const [presetIds, setPresetIds] = useState({ a: "", b: "" });
+
+    useEffect(() => {
+        const controller = new AbortController();
+
+        async function loadHistory() {
+            try {
+                const response = await fetch("/api/simulate", {
+                    signal: controller.signal,
+                    cache: "no-store"
+                });
+
+                if (!response.ok) {
+                    throw new Error("History request failed.");
+                }
+
+                const history: { runs: SavedRunOption[] } = await response.json();
+                if (!Array.isArray(history.runs)) {
+                    throw new Error("Invalid history response.");
+                }
+
+                if (!controller.signal.aborted) {
+                    setSavedRuns(history.runs);
+                }
+            } catch {
+                if (!controller.signal.aborted) {
+                    setHistoryError("Could not load saved runs. Try Refresh runs.");
+                }
+            } finally {
+                if (!controller.signal.aborted) {
+                    setHistoryLoading(false);
+                }
+            }
+        }
+
+        void loadHistory();
+
+        // An older request must not overwrite a refereshed list.
+        return () => controller.abort();
+    }, [historyVersion]);
+
+    function refreshHistory() {
+        setHistoryLoading(true);
+        setHistoryError("");
+        setHistoryVersion((current) => current + 1);
+    }
 
     async function requestRun(url: string, options: RequestInit) {
         setRunning(true);
@@ -91,11 +195,75 @@ export default function SimulationDemo() {
             }
 
             setResult(summary);
+
+            // Keep the baseline until the user explicitly chooses another run.
+            setBaselineRun((current) => current ?? summary);
+            setComparisonRun(summary);
+
+            if (options.method === "POST") {
+                refreshHistory();
+            }
         } catch {
             setError("Could not reach the server. Please try again.");
         } finally {
             setRunning(false);
         }
+    }
+
+    async function loadComparisonRun(
+        runId: string,
+        slot: "baseline" | "comparison",
+    ) {
+        if (!runId) return;
+
+        setRunning(true);
+        setError("");
+
+        try {
+            const query = new URLSearchParams({ runId });
+            const response = await fetch("/api/simulate?" + query, {
+                cache: "no-store",
+            });
+
+            if (!response.ok) {
+                const problem = await response.json();
+                throw new Error(problem.error ?? "Could not load this saved run.");
+            }
+
+            const savedRun: DemoRun = await response.json();
+
+            // Comparison choices do not restore inputs into the editor.
+            if (slot === "baseline") {
+                setBaselineRun(savedRun);
+            } else {
+                setComparisonRun(savedRun);
+            }
+        } catch (error) {
+            setError(error instanceof Error ? error.message : "Could not load this saved run.");
+        } finally {
+            setRunning(false);
+        }
+    }
+
+    function addPreset(side: Side) {
+        const preset = presets.find(
+            (item) => item.profileId === presetIds[side]
+        );
+
+        if (!preset || combatants.length >= MAX_COMBATANTS) return;
+
+        // Each addition gets its own identity and editable copy of the stats.
+        const added = toCombatantDraft({
+            ...preset.stats,
+            id: crypto.randomUUID(),
+            side,
+        });
+
+        setCombatants((current) =>
+            current.length >= MAX_COMBATANTS ? current : [...current, added]
+        );
+
+        setResult(null);
     }
 
     function updateCombatant(id: string, field: EditableCombatantField, value: string) {
@@ -176,6 +344,14 @@ export default function SimulationDemo() {
                     Earlier saved runs remain unchanged.
                 </p>
             </details>
+            <p className="mb-3 text-sm">
+                SRD presets use basic attacks only. Movement, special abilities, and damage-type vulnerabilities
+                or immunities are not simulated.
+                {" "}
+                <a className="underline" href="/preset-sources.md">
+                    Preset sources and attribution
+                </a>
+            </p>
             <p className="mb-3">
                 {combatants.length} of {MAX_COMBATANTS} combatants. At least one per side.
             </p>
@@ -203,8 +379,46 @@ export default function SimulationDemo() {
                                 disabled={combatants.length >= MAX_COMBATANTS}
                                 onClick={() => addCombatant(side)}
                             >
-                                Add Combatant
+                                Add Custom Combatant
                             </button>
+                            <div className="mt-3 flex flex-wrap items-center gap-2">
+                                <label htmlFor={"preset-" + side}>Preset</label>
+                                <select
+                                    id={"preset-" + side}
+                                    className="border px-2 py-1"
+                                    value={presetIds[side]}
+                                    disabled={presets.length === 0}
+                                    onChange={(event) => {
+                                        // Selecting a preset does not add it to the encounter.
+                                        event.stopPropagation();
+
+                                        const profileId = event.currentTarget.value;
+                                        setPresetIds((current) => ({
+                                            ...current,
+                                            [side]: profileId,
+                                        }));
+                                    }}
+                                >
+                                    <option value="">Choose a preset</option>
+                                    {presets.map((preset) => (
+                                        <option key={preset.profileId} value={preset.profileId}>
+                                            {preset.stats.name + " - HP " + preset.stats.startingHP + ", AC " + preset.stats.armorClass}
+                                        </option>
+                                    ))}
+                                </select>
+                                <button
+                                    type="button"
+                                    className="rounded border px-3 py-1 disabled:opacity-60"
+                                    disabled={
+                                        combatants.length >= MAX_COMBATANTS || !presets.some(
+                                            (item) => item.profileId === presetIds[side]
+                                        )
+                                    }
+                                    onClick={() => addPreset(side)}
+                                >
+                                    Add preset combatant
+                                </button>
+                            </div>
                         </section>
                     );
                 })}
@@ -239,9 +453,43 @@ export default function SimulationDemo() {
             </button>
 
             <div className="mt-4">
+                <div className="mb-3 flex flex-wrap items-center gap-2">
+                    <label htmlFor="saved-run-select">Recent saved runs (latest 50)</label>
+                    <select
+                        id="saved-run-select"
+                        className="border px-2 py-1"
+                        value={runIdToLoad}
+                        disabled={running || historyLoading}
+                        onChange={(event) => setRunIdToLoad(event.currentTarget.value)}
+                    >
+                        <option value="">Choose a saved run</option>
+                        {runIdToLoad && !savedRuns.some((run) => run.id === runIdToLoad) && (
+                            <option value={runIdToLoad}>Entered run ID</option>
+                        )}
+                        {savedRuns.map((run) => (
+                            <option key={run.id} value={run.id}>
+                                {new Date(run.createdAt).toLocaleString() + " - " + run.trialCount + " trials - " + run.id.slice(0, 8)}
+                            </option>
+                        ))}
+                    </select>
+                    <button
+                        type="button"
+                        className="rounded border px-3 py-1 disabled:opacity-60"
+                        disabled={running || historyLoading}
+                        onClick={refreshHistory}
+                    >
+                        Refresh runs
+                    </button>
+                </div>
+                {historyLoading && <p role="status">Loading saved runs...</p>}
+                {historyError && <p role="alert">{historyError}</p>}
+                {!historyLoading && !historyError && savedRuns.length === 0 && (
+                    <p role="status">No saved runs yet.</p>
+                )}
                 <label htmlFor="saved-run-id">Saved run ID</label>
                 <input
                     id="saved-run-id"
+                    disabled={running}
                     className="mx-2 border px-2 py-1"
                     value={runIdToLoad}
                     onChange={(event) => setRunIdToLoad(event.target.value)}
@@ -259,6 +507,148 @@ export default function SimulationDemo() {
                     Load Saved Run
                 </button>
             </div>
+
+            <section className="mt-6 rounded border p-4">
+                <h3 className="mb-3 font-semibold">Compare saved runs</h3>
+                <p className="mb-3">
+                    New simulations update the comparison. Your baseline stays pinned until you choose another run. Selections reset on page reload.
+                </p>
+
+                {(["baseline", "comparison"] as const).map((slot) => {
+                    const selectedRun = slot === "baseline" ? baselineRun : comparisonRun;
+
+                    return (
+                        <div key={slot} className="mb-3">
+                            <label>
+                                {slot === "baseline" ? "Baseline run" : "Comparison run"}
+                                <select
+                                    className="ml-2 border px-2 py-1"
+                                    value={selectedRun?.runId ?? ""}
+                                    disabled={running || historyLoading}
+                                    onChange={(event) => void loadComparisonRun(
+                                        event.currentTarget.value,
+                                        slot,
+                                    )
+                                }
+                            >
+                                <option value="" disabled>Choose a saved run</option>
+
+                                {selectedRun && !savedRuns.some((run) => run.id === selectedRun.runId
+                                    ) && (
+                                        <option value={selectedRun.runId}>
+                                            {"Loaded run - " + selectedRun.runId}
+                                        </option>
+                                    )}
+                                
+                                {savedRuns.map((run) => (
+                                    <option key={run.id} value={run.id}>
+                                        {new Date(run.createdAt).toLocaleString() + " - " + run.trialCount + " trials - " + run.id.slice(0, 8)}
+                                    </option>
+                                ))}
+                            </select>
+                            </label>
+                            <p className="text-sm">
+                                {selectedRun ? "Selected run ID: " + selectedRun.runId : "No run selected yet."}
+                            </p>
+                        </div>
+                    );
+                })}
+
+                {baselineRun && comparisonRun ? (
+                    <div className="mt-4">
+                        <p>
+                            Baseline: {baselineRun.trialCount} trials,
+                            {" "}{baselineRun.roundLimit}-round cap,
+                            {" "}{baselineRun.unresolvedTrials} unresolved.
+                        </p>
+                        <p>
+                            Comparison: {comparisonRun.trialCount} trials,
+                            {" "}{comparisonRun.roundLimit}-round cap,
+                            {" "}{comparisonRun.unresolvedTrials} unresolved.
+                        </p>
+
+                        {(baselineRun.trialCount !== comparisonRun.trialCount ||
+                            baselineRun.roundLimit !== comparisonRun.roundLimit) && (
+                                <p className="mt-2">
+                                    These runs used different trial counts or round caps.
+                                    Consider those settings when interpreting differences.
+                                </p>
+                        )}
+
+                        {baselineRun.runId === comparisonRun.runId && (
+                            <p className="mt-2">
+                                Both selections refer to the same saved run.
+                            </p>
+                        )}
+
+                        <div className="mt-3 overflow-x-auto">
+                            <table className="w-full border-collapse text-left">
+                                <caption className="mb-2 text-left">
+                                    Outcome comparison: change = comparison minus baseline.
+                                </caption>
+                                <thead>
+                                    <tr className="border-b">
+                                        <th scope="col" className="p-2">Measure</th>
+                                        <th scope="col" className="p-2">Baseline</th>
+                                        <th scope="col" className="p-2">Comparison</th>
+                                        <th scope="col" className="p-2">Change</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    {COMPARISON_METRICS.map(metric => {
+                                        const baselineValue = metric.value(baselineRun);
+                                        const comparisonValue = metric.value(comparisonRun);
+
+                                        return (
+                                            <tr key={metric.label} className="border-b">
+                                                <th scope="row" className="p-2 font-normal">
+                                                    {metric.label}
+                                                </th>
+                                                <td className="p-2">
+                                                    {formatMetric(baselineValue, metric.unit)}
+                                                </td>
+                                                <td className="p-2">
+                                                    {formatMetric(comparisonValue, metric.unit)}
+                                                </td>
+                                                <td className="p-2">
+                                                    {formatDifference(baselineValue, comparisonValue, metric.unit,)}
+                                                </td>
+                                            </tr>
+                                    );
+                                })}
+                                </tbody>
+                            </table>
+                        </div>
+
+                        <p className="mt-3 text-sm">
+                            Win chances use all trials. Average rounds, knockout chances and remaining HP use completed battles only.
+                            Unavailable means the metric was not saved or no battles completed.
+                        </p>
+                        <p className="text-sm">
+                            pp means percentage points. Positive changes mean a higher value, which is not always a better outcome.
+                            Differences are estimates from simulated trials.
+                        </p>
+                    </div>
+                ) : (
+                    <p className="mt-3">
+                        Select both runs to compare their results.
+                    </p>
+                )}
+
+                {baselineRun && comparisonRun && (
+                    baselineRun.inputSnapshot && comparisonRun.inputSnapshot ? (
+                        <EncounterInputComparison
+                            baseline={baselineRun.inputSnapshot}
+                            comparison={comparisonRun.inputSnapshot}
+                        />
+                    ) : (
+                        <p className="mt-3">
+                            Saved inputs are unavailable for one of these selections.
+                            Reload the page and select both runs again.
+                        </p>
+                    )
+                )}
+            </section>
 
             <div className="mt-3" aria-live="polite">
                 {running && <p role="status">Loading or saving a run...</p>}
