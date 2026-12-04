@@ -1,5 +1,7 @@
 begin;
 
+-- Preserve each run's tested configuration, results, seed, 
+-- execution limits and version information under its parent encounter.
 create table public.simulation_runs (
     id uuid primary key default gen_random_uuid(),
     encounter_id uuid not null references public.encounters(id),

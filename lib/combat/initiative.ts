@@ -6,6 +6,8 @@ export type BattleCombatant = CombatantInput & {
     currentHP: number;
 };
 
+// Create fresh battle copies with HP reset to their starting values. 
+// Roll initiative and use seeded tie-breakers to establish turn order.
 export function prepareTurnOrder(
     combatants: readonly CombatantInput[],
     random: RandomSource
@@ -15,7 +17,7 @@ export function prepareTurnOrder(
         // without changing the starting stats used for the next trial.
         combatant: { ...combatant, currentHP: combatant.startingHP },
         initiative: rollDie(20, random) + combatant.initiativeModifier,
-        // Draw once once before sorting so a tied pair is compared consistently.
+        // Draw once before sorting so a tied pair is compared consistently.
         tieBreaker: random(),
     }));
 

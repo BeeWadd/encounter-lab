@@ -14,6 +14,8 @@ export interface AttackResult {
     damage: number
 }
 
+// Resolve one attack against the target's Armor Class. 
+// Return the hit outcome and damage; the battle loop applies HP changes.
 export function resolveAttack(
     attacker: AttackStats,
     targetArmorClass: number,

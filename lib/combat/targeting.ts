@@ -2,6 +2,8 @@ import type { BattleCombatant } from "./initiative";
 import type { RandomSource } from "./random";
 import type { Side, TargetingPolicy } from "./types";
 
+// Choose a living opponent using the attacking side's targeting policy. 
+// Lowest-HP targeting breaks ties randomly. Random targeting considers every living opponent.
 export function selectTarget(
     combatants: readonly BattleCombatant[],
     attackerSide: Side,

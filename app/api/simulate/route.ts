@@ -37,6 +37,8 @@ const encounter: EncounterInput = {
     sideBTargeting: "random",
 };
 
+// Check incoming values at runtime before using them in a simulation. 
+// Browser input limits help users, but the backend must validate requests.
 function isStartingHP(value: unknown): value is number {
     return typeof value === "number" && Number.isInteger(value) &&
         value >= 1 && value <= 999;
@@ -104,6 +106,8 @@ function isCombatantInput(value: unknown): value is CombatantInput {
     );
 }
 
+// Validate the combatants, targeting policies, unique IDs and both sides. 
+// Build a normalized encounter snapshot for simulation and saving.
 function parseEncounterInput(input: object): EncounterInput {
     if (
         !("combatants" in input) ||
@@ -159,10 +163,13 @@ function parseEncounterInput(input: object): EncounterInput {
     };
 }
 
+// Handle new simulation requests: 
+// validate the configuration, run the combat batch, save its inputs and results 
+// and return the saved run to the interface.
 export async function POST(request: Request) {
     let runEncounter = encounter;
 
-    // A bodyless request still runs the original practce preset.
+    // A bodyless request still runs the original practice preset.
     if (request.body !== null) {
         const input: unknown = await request.json().catch(() => null);
 
@@ -170,6 +177,7 @@ export async function POST(request: Request) {
             return Response.json({ error: "Send an encounter object."}, { status: 400 });
         }
 
+        // The current editor sends the complete combatant list and targeting policies.
         if ("combatants" in input) {
             try {
                 runEncounter = parseEncounterInput(input);
@@ -178,6 +186,8 @@ export async function POST(request: Request) {
             }
         } else {
 
+            // Support the earlier two-combatant request format by 
+            // applying supplied values to copies of the original practice combatants.
             if (
                 !("sideAHp" in input) || !("sideBHp" in input) ||
                 !isStartingHP(input.sideAHp) || !isStartingHP(input.sideBHp)
@@ -296,13 +306,18 @@ export async function POST(request: Request) {
         }
     }
     
+    // Bound the workload to 100 trials with at most 20 rounds per battle.
     const trialCount = 100;
     const roundLimit = 20;
+
+    // Give each new batch a fresh random seed. 
+    // The same seed, inputs, setting and engine can reproduce the batch.
     const seed = randomUUID();
     const summary = simulateBatch(runEncounter, trialCount, roundLimit, seed);
     const supabase = createSupabaseClient();
 
-    // Save the exact inputs and results together so this run can be reopened.
+    // Preserve the exact tested inputs, results, seeds and versions together 
+    // so later editor changes do not alter this saved run.
     const { data: savedRun, error } = await supabase
         .from("simulation_runs")
         .insert({
@@ -318,12 +333,15 @@ export async function POST(request: Request) {
         .select("id")
         .single();
     
+        // Report a server error if saving gails rather than 
+        // claiming the simulation was successfully saved.
     if (error || !savedRun) {
         console.error("Could not save practice run:", error?.message);
         return Response.json({ error: "Could not save the run." }, { status: 500 });
     }
 
-    // Return saved inputs too, so new runs can be compared immediately.
+    // Return the saved ID, results, settings and input snapshot 
+    // so the interface can display and compare this run immediately.
     return Response.json({
         ...summary,
         runId: savedRun.id,
@@ -333,11 +351,13 @@ export async function POST(request: Request) {
     });
 }
 
+// List recent saved runs or retrieve one run by ID. 
+// Read stored inputs and results without running another simulation.
 export async function GET(request: Request) {
     const runId = new URL(request.url).searchParams.get("runId");
 
-    // If no runID provided, lists the most recent 50 runs,
-    // otherwise, continues with existing restoration handler.
+    // Without a run ID, return lightweight metadata for the latest 50 runs 
+    // in the shared practice encounter, ordered newest to first.
     if (runId === null) {
         const { data: runs, error } = await createSupabaseClient()
             .from("simulation_runs")
@@ -366,7 +386,8 @@ export async function GET(request: Request) {
         return Response.json({ error: "Enter a valid run ID." }, { status: 400 });
     }
 
-    // Only load runs that belong to the practice encounter.
+    // Find the requested saved run within the shared practice encounter. 
+    // A missing row is handled separately from a database query failure.
     const { data: savedRun, error } = await createSupabaseClient()
         .from("simulation_runs")
         .select("id, trial_count, round_limit, input_snapshot, result_summary")
@@ -386,7 +407,8 @@ export async function GET(request: Request) {
     let inputSnapshot: EncounterInput;
 
     try {
-        // Reuse input validation before rebuilding an editable encounter.
+        // Validate and normalize the saved configuration before returning it 
+        // to the interface for restoration into editable fields.
         inputSnapshot = parseEncounterInput(savedRun.input_snapshot);
     } catch (error) {
         console.error(
@@ -399,7 +421,8 @@ export async function GET(request: Request) {
         );
     }
 
-    // Return the same shape as POST so the homepage can reuse its results list.
+    // Return stored results and validated inputs in the same response shape used by POST, 
+    // allowing the interface to reuse its display/load handling.
     return Response.json({
         ...savedRun.result_summary,
         inputSnapshot,

@@ -1,6 +1,8 @@
 import { rollDie } from "./dice";
 import type { RandomSource } from "./random";
 
+// Validate the dice expression and calculate damage. 
+// Critical hits double the dice count, apply the flat modifier once and never produce damage below zero.
 export function rollDamage(
     damageDice: string,
     damageModifier: number,

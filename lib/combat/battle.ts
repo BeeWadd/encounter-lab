@@ -31,6 +31,9 @@ function summarizeBattle(
     return { winner, rounds, remainingHP, knockouts };
 }
 
+// Run one battle in intiative order, applying attacks to remaining HP. 
+// Stop when one side wins or the round limit is reached, 
+// then return the outcome and per-side totals for batch aggregation.
 export function simulateBattle(
     encounter: EncounterInput,
     roundLimit: number,

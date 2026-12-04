@@ -26,7 +26,9 @@ const encounter: EncounterInput = {
 };
 
 test("the same seed and settings reproduce the batch summary", () => {
-    // Every trial should land in exactly one bucket.
+    
+    // Repeating identical inputs, settings and seed must reproduce the summary. 
+    // Every trial must also be counted as a win for one side or as unresolved.
     const result = simulateBatch(encounter, 20, 10, "practice-batch");
 
     expect(result).toEqual(simulateBatch(encounter, 20, 10, "practice-batch"));
@@ -55,7 +57,10 @@ test("an entirely unresolved batch has no average completed duration", () => {
 });
 
 test("completed-trial metrics count knockout events and exclude capped trials", () => {
-    // These summaries represent multi-combatant battles.
+    
+    // Supply known battle summaries to isolate the aggregation calculations. 
+    // Only the two completed battles determine these averages and probabilities. 
+    // Multiple knockouts still count as one trial with a knockout for that side.
     const battleMock = vi.spyOn(battle, "simulateBattle").mockReturnValueOnce({
         winner: "a",
         rounds: 2,

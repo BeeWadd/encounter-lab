@@ -47,6 +47,8 @@ function createCombatant(side: Side, id: string): CombatantDraft {
     };
 }
 
+// Convert numeric input text before sending it to the API.
+// Keep blank fields as null so they cannot silently become zero.
 function numberFromInput(value: string): number | null {
     return value.trim() === "" ? null : Number(value);
 }
@@ -70,6 +72,8 @@ type ComparisonMetric = {
     unit: "%" | " rounds" | " HP";
 };
 
+// Define each outcome row's label, saved-value lookup and display unit. 
+// Use the same mapping for both runs so matching measures are compared.
 const COMPARISON_METRICS: ComparisonMetric[] = [
     { label: "Side A win chance", value: (run) => run.winPercent.a, unit: "%" },
     { label: "Side B win chance", value: (run) => run.winPercent.b, unit: "%" },
@@ -87,6 +91,9 @@ function formatMetric(
     return value == null ? "Unavailable" : value.toFixed(1) + unit;
 }
 
+// Calculate comparison minus baseline and display a signed difference. 
+// Percentage values use percentage points and other measures retain their units. 
+// Missing values remain unavailable rather than being treated as zero.
 function formatDifference(
     baseline: number | null | undefined,
     comparison: number | null | undefined,
@@ -103,6 +110,8 @@ function formatDifference(
     return sign + difference.toFixed(1) + differenceUnit;
 }
 
+// Own the editable encounter and coordinate simulation requests, 
+// saved-run loading and the results displayed on this page.
 export default function SimulationDemo({
     presets,
 }: {
@@ -122,13 +131,18 @@ export default function SimulationDemo({
     const [historyLoading, setHistoryLoading] = useState(true);
     const [historyError, setHistoryError] = useState("");
     const [historyVersion, setHistoryVersion] = useState(0);
+
+    // Keep the two selected saved runs separate from the editable encounter. 
+    // These snapshots supply the comparison tables.
     const [baselineRun, setBaselineRun] = useState<DemoRun | null>(null);
     const [comparisonRun, setComparisonRun] = useState<DemoRun | null>(null);
     const [presetIds, setPresetIds] = useState({ a: "", b: "" });
 
     useEffect(() => {
         const controller = new AbortController();
-
+        
+        // Load recent-run metadata on mount and whenever historyVersion changes. 
+        // Cancel superseded requests so older responses cannot replace fresh data.
         async function loadHistory() {
             try {
                 const response = await fetch("/api/simulate", {
@@ -161,16 +175,20 @@ export default function SimulationDemo({
 
         void loadHistory();
 
-        // An older request must not overwrite a refereshed list.
+        // An older request must not overwrite a refreshed list.
         return () => controller.abort();
     }, [historyVersion]);
 
+    // Trigger another history request through the effect's dependency.
     function refreshHistory() {
         setHistoryLoading(true);
         setHistoryError("");
         setHistoryVersion((current) => current + 1);
     }
 
+    // Handle requests for both new simulations and saved runs. 
+    // Manage loading/errors, then display the returned summary and 
+    // restore its encounter inputs when a snapshot is available.
     async function requestRun(url: string, options: RequestInit) {
         setRunning(true);
         setError("");
@@ -187,6 +205,8 @@ export default function SimulationDemo({
 
             const summary: DemoRun = await response.json();
             
+            // Rebuild editable text fields from the returned encounter snapshot 
+            // and restore both sides' targeting policies.
             if (summary.inputSnapshot) {
                 const restoredCombatants = summary.inputSnapshot.combatants.map(toCombatantDraft);
                 setCombatants(restoredCombatants);
@@ -196,7 +216,8 @@ export default function SimulationDemo({
 
             setResult(summary);
 
-            // Keep the baseline until the user explicitly chooses another run.
+            // Initialize the baseline only when none is selected. 
+            // Each successful create/load updates the comparison while retaining an existing baseline.
             setBaselineRun((current) => current ?? summary);
             setComparisonRun(summary);
 
@@ -210,6 +231,8 @@ export default function SimulationDemo({
         }
     }
 
+    // Fetch a saved run into the selected baseline or comparison slot. 
+    // Leave the editable encounter and main result display unchanged.
     async function loadComparisonRun(
         runId: string,
         slot: "baseline" | "comparison",
@@ -266,6 +289,8 @@ export default function SimulationDemo({
         setResult(null);
     }
 
+    // Update one field on the combatant identified by ID.
+    // Create a new draft object while preserving the other combatants.
     function updateCombatant(id: string, field: EditableCombatantField, value: string) {
         setCombatants((current) => current.map((combatant) =>
             combatant.id === id ? { ...combatant, [field]: value } : combatant
@@ -298,6 +323,8 @@ export default function SimulationDemo({
         setResult(null);
     }
     
+    // Convert the current editor values into an encounter request. 
+    // Send combatants and targeting policies to the backend for validation, simulation and saving.
     function runSimulation() {
         return requestRun("/api/simulate", {
             method: "POST",

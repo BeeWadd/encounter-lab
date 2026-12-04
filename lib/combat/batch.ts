@@ -1,6 +1,9 @@
 import { simulateBattle } from "./battle";
 import { createSeededRandom } from "./random";
 import type { EncounterInput, Side } from "./types";
+
+// Simulate the encounter repeatedly from its starting configuration. 
+// Aggregate battle outcomes into a summary for the API to save and return.
 export function simulateBatch(
     encounter: EncounterInput,
     trialCount: number,
@@ -46,6 +49,9 @@ export function simulateBatch(
 
     const completedTrials = trialCount - unresolvedTrials;
 
+    // Win percentages us all trials, including unresolved battles. 
+    // Duration, knockout chance and remaining HP use completed battles only. 
+    // Return null for completed-only metrics when no battle completed.
     return {
         wins,
         unresolvedTrials,

@@ -4,7 +4,10 @@ import { createSupabaseClient } from "@/lib/supabase";
 import type { CombatantPreset } from "@/lib/combat/presets";
 import SimulationDemo from "./simulation-demo";
 
+// Load preset profiles on the server and pass their stats to the interactive editor.
+// Database credentials remain on the server.
 async function EncounterWorkspace() {
+  // Wait for an incoming request before loading the preset files.
   await connection();
 
   const { data: profiles, error } = await createSupabaseClient()
@@ -16,7 +19,8 @@ async function EncounterWorkspace() {
     console.error("Could not load presets:", error.message);
   }
 
-  // Send public stats to the editor. Database access stays on server side.
+  // Convert database column names into the preset shape the editor expects.
+  // If loading fails, pass an empty list so manual editing remains available.
   const presets: CombatantPreset[] = error ? [] : (profiles ?? []).map((profile) => ({
     profileId: profile.id,
     stats: {

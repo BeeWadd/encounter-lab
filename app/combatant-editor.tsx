@@ -33,6 +33,9 @@ type CombatantEditorProps = {
     canRemove: boolean;
 };
 
+// Display one comabatant using values supplied by the parent. 
+// Report edits and removal through callbacks so SimulationDemo 
+// remains responsible for the encounter state.
 export default function CombatantEditor({
     combatant,
     onChange,

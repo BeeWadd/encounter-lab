@@ -54,7 +54,7 @@ test("lowest-hp targeting breaks a tie with the supplied random source", () => {
     expect(selectTarget([tied, wounded], "a", "lowest_hp", () => 0.75)).toBe(wounded);
 });
 
-test("returns undefines when no living opponent remains", () => {
+test("returns undefined when no living opponent remains", () => {
     // The battle loop can recognize this as the end of combat.
     expect(selectTarget([ally, knockedOut], "a", "random", () => 0)).toBeUndefined();
 });

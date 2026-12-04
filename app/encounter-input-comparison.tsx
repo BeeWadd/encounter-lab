@@ -31,6 +31,9 @@ function formatInput(
     return field === "side" ? "Side " + String(value).toUpperCase() : String(value);
 }
 
+// Compare the saved targeting policies and combatant fields. 
+// Match combatants by ID and return only changed values, 
+// including fields belonging to added or removed combatants.
 function getInputChanges(
     baseline: EncounterInput,
     comparison: EncounterInput,
@@ -89,6 +92,8 @@ function getInputChanges(
     return changes;
 }
 
+// Display before/after changes between two saved encounter snapshots. 
+// Read the snapshots without modifying them or rerunning combat.
 export default function EncounterInputComparison({
     baseline,
     comparison,
