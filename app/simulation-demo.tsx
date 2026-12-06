@@ -114,16 +114,18 @@ function formatDifference(
 // saved-run loading and the results displayed on this page.
 export default function SimulationDemo({
     presets,
+    starterIds,
 }: {
     presets: CombatantPreset[];
+    starterIds: Record<Side, string>;
 }) {
     const [result, setResult] = useState<DemoRun | null>(null);
     const [running, setRunning] = useState(false);
     const [error, setError] = useState("");
     const [runIdToLoad, setRunIdToLoad] = useState("");
     const [combatants, setCombatants] = useState<CombatantDraft[]>(() => [
-        createCombatant("a", "demo-a"),
-        createCombatant("b", "demo-b"),
+        createCombatant("a", starterIds.a),
+        createCombatant("b", starterIds.b),
     ]);
     const [sideATargeting, setSideATargeting] = useState("random");
     const [sideBTargeting, setSideBTargeting] = useState("random");

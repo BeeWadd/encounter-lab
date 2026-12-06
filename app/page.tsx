@@ -3,6 +3,7 @@ import { connection } from "next/server";
 import { createSupabaseClient } from "@/lib/supabase";
 import type { CombatantPreset } from "@/lib/combat/presets";
 import SimulationDemo from "./simulation-demo";
+import { randomUUID } from "node:crypto";
 
 // Load preset profiles on the server and pass their stats to the interactive editor.
 // Database credentials remain on the server.
@@ -45,7 +46,9 @@ async function EncounterWorkspace() {
       {!error && presets.length === 0 && (
         <p>No presets are available yet.</p>
       )}
-      <SimulationDemo presets={presets} />
+      <SimulationDemo 
+        presets={presets}
+        starterIds={{ a: randomUUID(), b: randomUUID() }} />
     </>
   );
 }
