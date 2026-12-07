@@ -110,6 +110,21 @@ function formatDifference(
     return sign + difference.toFixed(1) + differenceUnit;
 }
 
+// Preserve useful API errors, with a fallback for HTML or empty responses.
+async function readResponseError(response: Response): Promise<string> {
+    const problem: unknown = await response.json().catch(() => null);
+
+    if (
+        problem !== null && typeof problem === "object" &&
+        "error" in problem && typeof problem.error === "string" &&
+        problem.error.trim() !== ""
+    ) {
+        return problem.error;
+    }
+
+    return "Request failed (HTTP " + response.status + "). Please try again.";
+}
+
 // Own the editable encounter and coordinate simulation requests, 
 // saved-run loading and the results displayed on this page.
 export default function SimulationDemo({
@@ -196,12 +211,14 @@ export default function SimulationDemo({
         setError("");
         setResult(null);
 
+        let receivedResponse = false;
+
         try {
             // Both actions display the same summary when the server responds.
             const response = await fetch(url, options);
+            receivedResponse = true;
             if (!response.ok) {
-                const problem = await response.json();
-                setError(problem.error ?? "The request failed.");
+                setError(await readResponseError(response));
                 return;
             }
 
@@ -227,7 +244,10 @@ export default function SimulationDemo({
                 refreshHistory();
             }
         } catch {
-            setError("Could not reach the server. Please try again.");
+            setError(
+                receivedResponse ? "Could not process the server response. Please try again."
+                : "Could not reach the server. Check your connection and try again."
+            );
         } finally {
             setRunning(false);
         }
@@ -243,16 +263,18 @@ export default function SimulationDemo({
 
         setRunning(true);
         setError("");
+        let receivedResponse = false;
 
         try {
             const query = new URLSearchParams({ runId });
             const response = await fetch("/api/simulate?" + query, {
                 cache: "no-store",
             });
+            receivedResponse = true;
 
             if (!response.ok) {
-                const problem = await response.json();
-                throw new Error(problem.error ?? "Could not load this saved run.");
+                setError(await readResponseError(response));
+                return;
             }
 
             const savedRun: DemoRun = await response.json();
@@ -263,8 +285,11 @@ export default function SimulationDemo({
             } else {
                 setComparisonRun(savedRun);
             }
-        } catch (error) {
-            setError(error instanceof Error ? error.message : "Could not load this saved run.");
+        } catch {
+            setError(
+                receivedResponse ? "Could not process the server response. Please try again."
+                : "Could not reach the server. Check your connection and try again."
+            );
         } finally {
             setRunning(false);
         }

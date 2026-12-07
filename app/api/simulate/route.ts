@@ -166,7 +166,7 @@ function parseEncounterInput(input: object): EncounterInput {
 // Handle new simulation requests: 
 // validate the configuration, run the combat batch, save its inputs and results 
 // and return the saved run to the interface.
-export async function POST(request: Request) {
+async function createSimulationRun(request: Request) {
     let runEncounter = encounter;
 
     // A bodyless request still runs the original practice preset.
@@ -353,7 +353,7 @@ export async function POST(request: Request) {
 
 // List recent saved runs or retrieve one run by ID. 
 // Read stored inputs and results without running another simulation.
-export async function GET(request: Request) {
+async function readSimulationRun(request: Request) {
     const runId = new URL(request.url).searchParams.get("runId");
 
     // Without a run ID, return lightweight metadata for the latest 50 runs 
@@ -430,4 +430,28 @@ export async function GET(request: Request) {
         trialCount: savedRun.trial_count,
         roundLimit: savedRun.round_limit,
     });
+}
+
+// Keep unexpected failures on the server and return a consistent JSON error.
+async function handleApiRequest(
+    action: () => Promise<Response>,
+): Promise<Response> {
+    try {
+        return await action();
+    } catch (error) {
+        console.error("Unexpected simulation API failure:", error);
+
+        return Response.json(
+            { error: "The server could not complete the request. Please try again." }, 
+            { status: 500 },
+        );
+    }
+}
+
+export async function POST(request: Request) {
+    return handleApiRequest(() => createSimulationRun(request));
+}
+
+export async function GET(request: Request) {
+    return handleApiRequest(() => readSimulationRun(request));
 }
